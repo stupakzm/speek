@@ -1,0 +1,14 @@
+target/
+models/*
+!models/.gitkeep
+# third-party native libraries; ./fetch-vendor.sh downloads them
+vendor/
+# personal recordings and the eval venv
+rec/
+eval/whisper/.venv/
+__pycache__/
+# local Claude Code setup and session notes
+CLAUDE.md
+.claude/
+HANDOFF.md
+ORCH-concise.md

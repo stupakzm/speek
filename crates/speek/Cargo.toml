@@ -1,0 +1,8 @@
+[package]
+name = "speek"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+speek-core = { path = "../speek-core" }
+clap.workspace = true

@@ -1,0 +1,7 @@
+# sherpa-onnx's build script would download its native library from GitHub at
+# build time; point it at the archive vendored next to libvosk instead.
+[env]
+SHERPA_ONNX_ARCHIVE_DIR = { value = "vendor/sherpa", relative = true }
+# whisper-rs builds whisper.cpp's CUDA kernels; only for this machine's GPU
+# (RTX 3060, compute 8.6), which keeps the build minutes instead of tens.
+CUDAARCHS = "86"
