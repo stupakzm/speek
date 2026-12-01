@@ -1,7 +1,8 @@
 //! Runs the real `speekd` against an isolated environment (own config, log
 //! and runtime dir, no tray/hotkey/layout watcher) and talks to it over the
 //! control socket. Nothing here needs a microphone. The one test that loads
-//! a real Vosk model is `#[ignore]`d: `cargo test -- --ignored`.
+//! a real Vosk model is behind the `real-model` feature:
+//! `cargo test -p speekd --features real-model --test daemon real_model`.
 
 use speek_core::ipc::{send_to, ClientError, Command};
 use std::path::{Path, PathBuf};
@@ -206,9 +207,11 @@ fn garbage_and_unknown_requests_get_an_error_not_a_hang() {
     wait_exit(&mut d);
 }
 
-/// Loads the real default model; needs ~3 GB of RAM and a few seconds.
+/// Loads the real default model; needs ~3 GB of RAM and a few seconds. A
+/// feature rather than #[ignore], so the commit run has nothing it skips
+/// and the live check in .claude/checks is what runs it.
+#[cfg(feature = "real-model")]
 #[test]
-#[ignore]
 fn real_model_loads_lists_and_rejects_unknown_switch() {
     let env = Env::new("real");
     // Default config: ~/vosk-models, default model 0.22.

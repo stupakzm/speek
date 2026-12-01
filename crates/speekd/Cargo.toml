@@ -3,6 +3,10 @@ name = "speekd"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# Tests that load the real Vosk model (~3 GB RAM); a live check.
+real-model = []
+
 [dependencies]
 ashpd = { version = "0.13.13", features = ["global_shortcuts"] }
 cpal = "0.18.2"
