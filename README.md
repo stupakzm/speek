@@ -16,7 +16,7 @@ works on whispered speech).
 ## Install
 
 ```
-./install.sh              # fetches vendor/, builds release, installs to ~/.local
+./install.sh              # fetches vendor/, builds release, installs to /usr/local (sudo)
 ./install.sh uninstall
 ```
 
@@ -24,8 +24,11 @@ works on whispered speech).
 against (Vosk 0.3.45, sherpa-onnx 1.13.6; 47 MB, checksums pinned) into
 `vendor/`. `install.sh` runs it; run it yourself before a plain `cargo build`.
 
-This puts `speek` and `speekd` in `~/.local/bin` and `libvosk.so` in
-`~/.local/lib/speek`. Set `PREFIX=...` to install elsewhere.
+This puts `speek` and `speekd` in `/usr/local/bin` and `libvosk.so` in
+`/usr/local/lib/speek`, owned by root; the build runs as you and only the
+copy uses sudo. Root-owned because uictld accepts the name `speek` only from
+a root-owned speekd running no code you could write (see "Typing through
+uictl"). Set `PREFIX=...` to install elsewhere.
 
 Needs: Linux x86-64, Rust, the CUDA toolkit (`nvcc`) and an NVIDIA GPU (the
 Whisper engine is always built), a PipeWire/ALSA microphone, a model (see
@@ -107,7 +110,6 @@ stable_partials = 3           # higher = fewer wrong words, more lag
 min_lone_word_level = 0.0     # 0 = off, see "Known limits"
 live_partials   = true        # Moonshine, Whisper: type words before the phrase ends
 typer           = "stub"      # "stub" prints, "uictl" types
-uictl_path      = "uictl"     # uictl executable, for typer = "uictl"
 
 [trigger]
 enabled = true
@@ -134,13 +136,21 @@ Autostart is not in this file: it is a desktop entry managed only by
 
 ### Typing through uictl
 
-With `typer = "uictl"`, speek runs `uictl key-tap CODE` once per key. uictld
-(with per-client key profiles, uictl M11) must allow it:
+With `typer = "uictl"`, speekd connects to uictld's socket
+(`$XDG_RUNTIME_DIR/uictld.sock`) as the client `speek` and sends one key tap
+per key. uictld (uictl's boundary install, `/etc/uictl`) must allow it:
 
-1. `~/.config/uictl/clients`: `uictl standard keys=speek`
-2. `~/.config/uictl/policy.d/speek`: `+letters +40 +57` (a–z, apostrophe, space)
-3. `~/.config/uictl/policy`: the same keycodes in the user allowlist
-4. restart `uictld` (it reads its config once at startup).
+1. `/etc/uictl/clients`: `speek standard keys=speek exe=/usr/local/bin/speekd`.
+   The `exe=` binding is what stops any other process of yours from typing
+   as speek; uictld also refuses it if speekd is traced or has code mapped
+   that you could write (uictl WIRE.md §3.5), hence the root-owned install.
+2. `/etc/uictl/policy.d/speek`: `+letters +40 +57` (a–z, apostrophe, space)
+3. `/etc/uictl/policy`: the same keycodes in the allowlist
+4. restart uictld (`sudo systemctl restart uictld@$(id -u).service`; it
+   reads its config once at startup).
+
+A key that fails is reported and not retried: if the connection broke,
+whether it reached the screen is unknown, and typing it twice is worse.
 
 Class `standard` allows 20 requests/s; fast speech can approach that. If
 keys get throttled, use class `interactive`.

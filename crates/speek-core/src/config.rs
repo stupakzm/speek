@@ -19,8 +19,6 @@ pub struct Config {
     /// Where recognised text goes: `stub` prints to the daemon's stdout,
     /// `uictl` types it into the focused window via the uictl daemon.
     pub typer: String,
-    /// The `uictl` executable used when `typer = "uictl"`.
-    pub uictl_path: String,
     pub trigger: Trigger,
 }
 
@@ -49,7 +47,6 @@ impl Default for Config {
             min_lone_word_level: 0.0,
             live_partials: true,
             typer: "stub".into(),
-            uictl_path: "uictl".into(),
             trigger: Trigger::default(),
         }
     }

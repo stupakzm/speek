@@ -3,6 +3,7 @@ pub mod models;
 pub mod audio;
 pub mod stabiliser;
 pub mod typer;
+pub mod uictl;
 pub mod words;
 pub mod ipc;
 pub mod log;

@@ -152,7 +152,7 @@ impl Engine {
             return Err(format!("no usable keymap for layout '{}'", self.cfg.layout));
         };
         let sink: Box<dyn KeySink> = match self.cfg.typer.as_str() {
-            "uictl" => Box::new(UictlSink::new(&self.cfg.uictl_path)),
+            "uictl" => Box::new(UictlSink::new(speek_core::uictl::socket_path()?)),
             _ => Box::new(StubSink),
         };
         let session = Session::new(
