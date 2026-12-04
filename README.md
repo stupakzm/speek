@@ -140,7 +140,7 @@ With `typer = "uictl"`, speekd connects to uictld's socket
 (`$XDG_RUNTIME_DIR/uictld.sock`) as the client `speek` and sends one key tap
 per key. uictld (uictl's boundary install, `/etc/uictl`) must allow it:
 
-1. `/etc/uictl/clients`: `speek standard keys=speek exe=/usr/local/bin/speekd`.
+1. `/etc/uictl/clients`: `speek interactive keys=speek exe=/usr/local/bin/speekd`.
    The `exe=` binding is what stops any other process of yours from typing
    as speek; uictld also refuses it if speekd is traced or has code mapped
    that you could write (uictl WIRE.md §3.5), hence the root-owned install.
@@ -150,10 +150,12 @@ per key. uictld (uictl's boundary install, `/etc/uictl`) must allow it:
    reads its config once at startup).
 
 A key that fails is reported and not retried: if the connection broke,
-whether it reached the screen is unknown, and typing it twice is worse.
+whether it reached the screen is unknown, and typing it twice is worse. The
+exception is a rate-limited key, which uictld says was never pressed: speek
+sends it again for up to two seconds.
 
-Class `standard` allows 20 requests/s; fast speech can approach that. If
-keys get throttled, use class `interactive`.
+Class `interactive` allows 100 keys/s. `standard` (20/s) also works, but a
+long phrase then appears at that speed.
 
 ## Known limits
 

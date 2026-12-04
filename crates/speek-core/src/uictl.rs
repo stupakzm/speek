@@ -24,6 +24,11 @@ const HEADER: usize = 16;
 /// WIRE.md §1: no frame carries more.
 const MAX_PAYLOAD: usize = 4096;
 
+const ERR_RATE_LIMITED: u16 = 11;
+/// A rate-limited key is sent again this often, this many times (2 s).
+const RATE_RETRY_WAIT: Duration = Duration::from_millis(50);
+const RATE_RETRIES: usize = 40;
+
 /// `$XDG_RUNTIME_DIR/uictld.sock`, where uictld always listens.
 pub fn socket_path() -> Result<PathBuf, String> {
     std::env::var_os("XDG_RUNTIME_DIR")
@@ -64,7 +69,7 @@ fn result_name(code: u16) -> &'static str {
         8 => "ERR_HANDSHAKE_REQUIRED",
         9 => "ERR_KEY_DENYLISTED",
         10 => "ERR_KEY_NOT_ALLOWED",
-        11 => "ERR_RATE_LIMITED",
+        ERR_RATE_LIMITED => "ERR_RATE_LIMITED",
         12 => "ERR_KEY_ALREADY_HELD",
         13 => "ERR_KEY_HELD_BY_OTHER",
         14 => "ERR_KEY_NOT_HELD",
@@ -122,8 +127,18 @@ impl Conn {
         Ok(c)
     }
 
+    /// Waits out the rate limit, which other clients share: a rate-limited
+    /// key was never pressed, so sending it again cannot type it twice.
     pub fn key_tap(&mut self, code: u16) -> Result<(), Error> {
-        self.request(OP_KEY_TAP, &code.to_le_bytes())
+        let mut r = self.request(OP_KEY_TAP, &code.to_le_bytes());
+        for _ in 0..RATE_RETRIES {
+            if r != Err(Error::Refused(ERR_RATE_LIMITED)) {
+                break;
+            }
+            std::thread::sleep(RATE_RETRY_WAIT);
+            r = self.request(OP_KEY_TAP, &code.to_le_bytes());
+        }
+        r
     }
 
     fn request(&mut self, op: u16, payload: &[u8]) -> Result<(), Error> {
@@ -229,6 +244,27 @@ mod tests {
         assert!(seen[0][25..52].iter().all(|&b| b == 0));
         assert_eq!(hex(&seen[1]), "010004000100000002000000020000001e00");
         assert_eq!(u32::from_le_bytes(seen[3][8..12].try_into().unwrap()), 4);
+    }
+
+    #[test]
+    fn a_rate_limited_key_is_sent_again_until_it_is_typed() {
+        let (path, t) = serve("limited", vec![vec![0, 11, 11, 0, 0]]);
+        let mut c = Conn::connect(&path).unwrap();
+        assert_eq!(c.key_tap(30), Ok(()));
+        assert_eq!(c.key_tap(48), Ok(()));
+        let seen = t.join().unwrap();
+        let taps: Vec<u8> = seen[1..].iter().map(|f| f[16]).collect();
+        assert_eq!(taps, vec![30, 30, 30, 48]);
+    }
+
+    #[test]
+    fn a_key_that_stays_rate_limited_is_reported() {
+        let mut results = vec![11; RATE_RETRIES + 1];
+        results.insert(0, 0);
+        let (path, t) = serve("stuck", vec![results]);
+        let mut c = Conn::connect(&path).unwrap();
+        assert_eq!(c.key_tap(30), Err(Error::Refused(ERR_RATE_LIMITED)));
+        t.join().unwrap();
     }
 
     #[test]
