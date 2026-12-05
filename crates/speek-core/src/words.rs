@@ -26,6 +26,18 @@ pub fn normalise(text: &str) -> String {
         .join(" ")
 }
 
+/// The symbol a spoken name types: "comma" -> ','. Said anywhere, these
+/// names always mean the symbol, so the words themselves cannot be typed.
+pub fn spoken_symbol(word: &str) -> Option<char> {
+    match word {
+        "comma" => Some(','),
+        "dot" | "period" => Some('.'),
+        "dash" | "hyphen" => Some('-'),
+        "apostrophe" => Some('\''),
+        _ => None,
+    }
+}
+
 const ONES: [&str; 20] = [
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
     "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
@@ -79,6 +91,17 @@ mod tests {
         assert_eq!(normalise(&spell_numbers("300 or 512")), "three hundred or five hundred twelve");
         assert_eq!(normalise(&spell_numbers("in 2026")), "in");
         assert_eq!(normalise(&spell_numbers("mp3")), "mp three");
+    }
+
+    #[test]
+    fn symbol_names() {
+        assert_eq!(spoken_symbol("comma"), Some(','));
+        assert_eq!(spoken_symbol("dot"), Some('.'));
+        assert_eq!(spoken_symbol("period"), Some('.'));
+        assert_eq!(spoken_symbol("dash"), Some('-'));
+        assert_eq!(spoken_symbol("hyphen"), Some('-'));
+        assert_eq!(spoken_symbol("apostrophe"), Some('\''));
+        assert_eq!(spoken_symbol("commas"), None);
     }
 
     #[test]

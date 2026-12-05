@@ -34,7 +34,7 @@ impl KeySink for StubSink {
 
 /// Types through uictld, connected as `speek` (see `uictl`). uictld
 /// enforces who may press what, so it needs a registry line for `speek`
-/// with `keys=` covering a-z, apostrophe and space (see README).
+/// with `keys=` covering a-z, apostrophe, space, comma, dot and minus (see README).
 ///
 /// Connects on the first tap. After an I/O error the connection is dropped
 /// and the next tap reconnects; the failed tap is not retried, since whether

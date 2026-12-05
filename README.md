@@ -128,6 +128,10 @@ Autostart is not in this file: it is a desktop entry managed only by
   same across `stable_partials` recogniser updates **and** a later word has
   started. The last words of a phrase are typed when the recogniser
   finalises them.
+* Say a symbol by name and it is typed in its place: "comma" `,`, "dot" or
+  "period" `.`, "dash" or "hyphen" `-`, "apostrophe" `'`. Comma and dot attach
+  to the word before ("hello, world"); dash and apostrophe join both words
+  ("snake-case", "don't"). Those names can therefore not be typed as words.
 * Typing is append-only. If the recogniser changes its mind about a word it
   already typed, that word stays and the correction follows it.
 * Keys are sent as raw keycodes, so the **active keyboard layout must match
@@ -144,7 +148,8 @@ per key. uictld (uictl's boundary install, `/etc/uictl`) must allow it:
    The `exe=` binding is what stops any other process of yours from typing
    as speek; uictld also refuses it if speekd is traced or has code mapped
    that you could write (uictl WIRE.md §3.5), hence the root-owned install.
-2. `/etc/uictl/policy.d/speek`: `+letters +40 +57` (a–z, apostrophe, space)
+2. `/etc/uictl/policy.d/speek`: `+letters +40 +57 +51 +52 +12` (a–z, apostrophe,
+   space, comma, dot, minus)
 3. `/etc/uictl/policy`: the same keycodes in the allowlist
 4. restart uictld (`sudo systemctl restart uictld@$(id -u).service`; it
    reads its config once at startup).

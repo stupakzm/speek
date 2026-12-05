@@ -1,6 +1,7 @@
 //! Character -> evdev keycode, resolved from the XKB layout through
 //! libxkbcommon (loaded at run time, so no -dev package is needed).
-//! speek only ever types unshifted keys, so only level 0 is consulted.
+//! speek only ever types unshifted keys, so only level 0 is consulted; a
+//! symbol a layout has only behind Shift is not typed.
 
 use speek_core::typer::{KeySink, Typer};
 use std::collections::HashMap;
@@ -14,7 +15,7 @@ const EVDEV_OFFSET: u32 = 8;
 
 /// The only characters speek may type.
 pub fn allowed_chars() -> impl Iterator<Item = char> {
-    ('a'..='z').chain(['\'', ' '])
+    ('a'..='z').chain(['\'', ' ', ',', '.', '-'])
 }
 
 #[derive(Clone)]
@@ -124,6 +125,7 @@ mod tests {
     use super::*;
 
     // evdev: KEY_A=30 KEY_Q=16 KEY_Z=44 KEY_SPACE=57 KEY_APOSTROPHE=40
+    // KEY_COMMA=51 KEY_DOT=52 KEY_MINUS=12
     #[test]
     fn us_layout() {
         let k = Keymap::new("us").unwrap();
@@ -132,6 +134,9 @@ mod tests {
         assert_eq!(k.code('z'), Some(44));
         assert_eq!(k.code(' '), Some(57));
         assert_eq!(k.code('\''), Some(40));
+        assert_eq!(k.code(','), Some(51));
+        assert_eq!(k.code('.'), Some(52));
+        assert_eq!(k.code('-'), Some(12));
         assert_eq!(k.code('A'), None);
     }
 

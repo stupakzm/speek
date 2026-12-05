@@ -1,6 +1,6 @@
 use speek_core::stabiliser::Stabiliser;
 use speek_core::typer::Typer;
-use speek_core::words::{clean_word, normalise};
+use speek_core::words::{clean_word, normalise, spoken_symbol};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use crate::recogniser::{Recogniser, SpeechModel, Step};
@@ -18,6 +18,9 @@ pub struct Session {
     /// With `verbose`, each typed word is logged with the time since this,
     /// which eval/whisper/latency.py turns into typing lag.
     started: std::time::Instant,
+    /// The next word needs a space before it. Spaces go before words, not
+    /// after, so a spoken symbol can attach to the word before it.
+    space_next: bool,
 }
 
 impl Session {
@@ -31,7 +34,7 @@ impl Session {
         verbose: bool,
     ) -> Result<Session, String> {
         let rec = model.recogniser(speek_core::audio::TARGET_RATE as f32, live_partials)?;
-                Ok(Session { rec, stab: Stabiliser::new(stable_partials), typer, verbose, allowed, min_lone_level, peak_level: 0.0, started: std::time::Instant::now() })
+                Ok(Session { rec, stab: Stabiliser::new(stable_partials), typer, verbose, allowed, min_lone_level, peak_level: 0.0, started: std::time::Instant::now(), space_next: false })
     }
 
     fn emit(&mut self, words: Vec<String>) -> Result<(), String> {
@@ -45,7 +48,16 @@ impl Session {
             if self.verbose {
                 eprintln!("[typed]   {:.2}s {w}", self.started.elapsed().as_secs_f64());
             }
-            self.typer.type_text(&format!("{w} "))?;
+            let text = match spoken_symbol(&w) {
+                // "hello, world" and "well. so", but "snake-case" and "don't".
+                Some(c) => {
+                    self.space_next = matches!(c, ',' | '.');
+                    c.to_string()
+                }
+                None if std::mem::replace(&mut self.space_next, true) => format!(" {w}"),
+                None => w,
+            };
+            self.typer.type_text(&text)?;
         }
         Ok(())
     }
@@ -106,7 +118,13 @@ impl Session {
     /// Stop: flush whatever the recogniser still holds.
     pub fn finish(&mut self) -> Result<(), String> {
         let text = self.rec.finish();
-        self.end_utterance(&text)
+        self.end_utterance(&text)?;
+        // Leave the space the next word would have typed, so text dictated
+        // after a restart does not run into this.
+        if std::mem::take(&mut self.space_next) {
+            self.typer.type_text(" ")?;
+        }
+        Ok(())
     }
 }
 
@@ -152,6 +170,7 @@ mod tests {
         for _ in 0..8 {
             s.feed(&[0; 160]).unwrap();
         }
+        s.finish().unwrap();
         let typed = out.lock().unwrap().clone();
         typed
     }
@@ -162,6 +181,13 @@ mod tests {
 
     fn settled(t: &str) -> Step {
         Step::Settled(t.into())
+    }
+
+    #[test]
+    fn spoken_symbols_attach_like_prose() {
+        let said = "well comma snake dash case dot don apostrophe t";
+        let typed = run(vec![p(said), p(said), Step::Final(said.into())]);
+        assert_eq!(typed, "well, snake-case. don't ");
     }
 
     #[test]
