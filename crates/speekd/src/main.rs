@@ -82,7 +82,7 @@ fn transcribe_wav(cfg: &Config, args: &Args, wav: &PathBuf) -> Result<(), String
     let mut session = Session::new(
         model.as_ref(),
         cfg.stable_partials,
-        cfg.min_lone_word_level,
+        cfg.min_phrase_level,
         cfg.live_partials,
         Box::new(StubTyper),
         Arc::new(AtomicBool::new(true)),

@@ -8,10 +8,12 @@ pub struct Config {
     pub model_paths: Vec<String>,
     pub layout: String,
     pub stable_partials: u32,
-    /// An utterance that is a single word and never gets louder than this
-    /// (RMS, 0..1 of full scale) is treated as noise on a quiet mic and
-    /// dropped. 0 disables the check.
-    pub min_lone_word_level: f32,
+    /// A phrase that never gets louder than this (RMS of its loudest 100 ms,
+    /// 0..1 of full scale) is noise the engine made words of ("thank you"),
+    /// and none of it is typed. 0 disables the check. It once applied to
+    /// lone words only, under the old name.
+    #[serde(alias = "min_lone_word_level")]
+    pub min_phrase_level: f32,
     /// Engines that only decode whole phrases (Moonshine) re-decode the phrase
     /// so far while you speak, so words appear before you pause. Off = the
     /// whole phrase is typed once, after the pause.
@@ -44,7 +46,7 @@ impl Default for Config {
             model_paths: vec!["~/vosk-models".into()],
             layout: "us".into(),
             stable_partials: 3,
-            min_lone_word_level: 0.0,
+            min_phrase_level: 0.0,
             live_partials: true,
             typer: "stub".into(),
             trigger: Trigger::default(),
@@ -154,8 +156,8 @@ impl Config {
         if new.stable_partials == 0 {
             return Err("stable_partials must be at least 1".into());
         }
-        if !(0.0..=1.0).contains(&new.min_lone_word_level) {
-            return Err("min_lone_word_level must be between 0 and 1".into());
+        if !(0.0..=1.0).contains(&new.min_phrase_level) {
+            return Err("min_phrase_level must be between 0 and 1".into());
         }
         if !matches!(new.typer.as_str(), "stub" | "uictl") {
             return Err("typer must be \"stub\" or \"uictl\"".into());
@@ -182,6 +184,12 @@ mod tests {
         assert_eq!(c.trigger.mode, Mode::Hold);
         assert_eq!(c.trigger.key, "ALT+slash");
         assert_eq!(c.stable_partials, 3);
+    }
+
+    #[test]
+    fn old_lone_word_name_still_sets_the_phrase_level() {
+        let c: Config = toml::from_str("min_lone_word_level = 0.055\n").unwrap();
+        assert_eq!(c.min_phrase_level, 0.055);
     }
 
     #[test]

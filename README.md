@@ -107,7 +107,7 @@ default_model   = "vosk-model-en-us-0.22"
 model_paths     = ["~/vosk-models"]
 layout          = "us"        # GNOME source id, e.g. "us" or "us+dvorak"
 stable_partials = 3           # higher = fewer wrong words, more lag
-min_lone_word_level = 0.0     # 0 = off, see "Known limits"
+min_phrase_level = 0.0        # 0 = off, see "Known limits"
 live_partials   = true        # Moonshine, Whisper: type words before the phrase ends
 typer           = "stub"      # "stub" prints, "uictl" types
 
@@ -169,8 +169,10 @@ long phrase then appears at that speed.
 * **Wrong words stay typed** (append-only), e.g. "destin" before "testing".
 * **Noise becomes words.** If the microphone input is very loud or clipping,
   Vosk invents short words ("the") from noise. Lower the input volume
-  first. `min_lone_word_level` can drop a lone word spoken at low volume,
-  but it only helps once the gain is sane, so it is off by default.
+  first. Whisper turns room noise into "thank you". `min_phrase_level` drops
+  a phrase whose loudest moment stays below it: set it between your room
+  noise and your quietest speech (`speekd -v` prints each phrase's
+  `level=`). Off by default, since that gap differs per microphone.
 * GNOME only: the layout watcher uses `gsettings`, the hotkey uses the
   GlobalShortcuts portal (GNOME 48 reports bind responses with a non-zero
   code that speek works around), the tray needs StatusNotifier support.

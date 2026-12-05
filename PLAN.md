@@ -120,8 +120,8 @@ creates/removes `~/.config/autostart/speek.desktop`.
 | M8 | `UictlSink` (after uictl M11) | done (code + config); uictl M11 merged; end-to-end typing not yet checked |
 | M9 | extra engines: sherpa-onnx streaming transducer, Moonshine + Silero VAD | done (added after v1 of this plan) |
 
-Open: lone-word noise filter (`min_lone_word_level`) is built but off until
-the microphone gain is fixed and a threshold can be calibrated.
+Open: the noise filter (`min_phrase_level`, once lone-word only as
+`min_lone_word_level`) is off by default; each microphone needs its own value.
 
 ## Libvosk
 `vendor/libvosk.so` (Vosk 0.3.45 release, downloaded by

@@ -170,7 +170,7 @@ impl Engine {
         let session = Session::new(
             model.as_ref(),
             self.cfg.stable_partials,
-            self.cfg.min_lone_word_level,
+            self.cfg.min_phrase_level,
             self.cfg.live_partials,
             Box::new(KeymapTyper::new(keymap, sink)),
             self.typing_allowed.clone(),

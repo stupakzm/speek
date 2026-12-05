@@ -12,7 +12,8 @@ pub struct Session {
     verbose: bool,
     /// False while typing is paused (wrong keyboard layout).
     allowed: Arc<AtomicBool>,
-    min_lone_level: f32,
+    /// A phrase quieter than this is noise; see `Config::min_phrase_level`.
+    min_level: f32,
     /// Loudest 100 ms chunk (RMS, 0..1) since the utterance began.
     peak_level: f32,
     /// With `verbose`, each typed word is logged with the time since this,
@@ -27,14 +28,14 @@ impl Session {
     pub fn new(
         model: &dyn SpeechModel,
         stable_partials: u32,
-        min_lone_level: f32,
+        min_level: f32,
         live_partials: bool,
         typer: Box<dyn Typer>,
         allowed: Arc<AtomicBool>,
         verbose: bool,
     ) -> Result<Session, String> {
         let rec = model.recogniser(speek_core::audio::TARGET_RATE as f32, live_partials)?;
-                Ok(Session { rec, stab: Stabiliser::new(stable_partials), typer, verbose, allowed, min_lone_level, peak_level: 0.0, started: std::time::Instant::now(), space_next: false })
+                Ok(Session { rec, stab: Stabiliser::new(stable_partials), typer, verbose, allowed, min_level, peak_level: 0.0, started: std::time::Instant::now(), space_next: false })
     }
 
     fn emit(&mut self, words: Vec<String>) -> Result<(), String> {
@@ -62,20 +63,25 @@ impl Session {
         Ok(())
     }
 
-    /// End of an utterance: drop it if it is a lone word that never got
-    /// louder than `min_lone_level` (what Vosk invents on a quiet mic),
-    /// otherwise flush the untyped rest. A word inside a sentence is
-    /// already typed by then and is never affected.
+    /// The phrase so far never got louder than `min_level`: what the engine
+    /// hears in it is noise. Nothing of it reaches the stabiliser, so no word
+    /// of it can be typed even before the phrase ends.
+    fn quiet(&self) -> bool {
+        self.peak_level < self.min_level
+    }
+
+    /// End of an utterance: drop it if it never got louder than `min_level`,
+    /// otherwise flush the untyped rest.
     fn end_utterance(&mut self, text: &str) -> Result<(), String> {
         let text = &normalise(text);
+        let quiet = self.quiet();
         let level = std::mem::take(&mut self.peak_level);
         if self.verbose {
             eprintln!("[final]   {text}  level={level:.4}");
         }
-        let lone = self.stab.typed_len() == 0 && text.split_whitespace().count() == 1;
-        if lone && level < self.min_lone_level {
-            if self.verbose {
-                eprintln!("[dropped] lone word '{text}': level {level:.4} < {}", self.min_lone_level);
+        if quiet {
+            if self.verbose && !text.is_empty() {
+                eprintln!("[dropped] '{text}': level {level:.4} < {}", self.min_level);
             }
             self.stab.finish("");
             return Ok(());
@@ -90,6 +96,7 @@ impl Session {
             / i16::MAX as f64;
         self.peak_level = self.peak_level.max(rms as f32);
         match self.rec.accept(chunk)? {
+            Step::Partial(_) | Step::Settled(_) if self.quiet() => Ok(()),
             Step::Partial(text) => {
                 if self.verbose {
                     eprintln!("[partial] {text}");
@@ -160,6 +167,31 @@ mod tests {
             self.0.lock().unwrap().push_str(text);
             Ok(())
         }
+    }
+
+    /// Feeds 8 chunks at `level` (RMS, 0..1) with the phrase filter at `min`.
+    fn run_at(steps: Vec<Step>, level: f64, min: f32) -> String {
+        let out = Arc::new(Mutex::new(String::new()));
+        let model = Model(Mutex::new(Some(steps)));
+        let typer = Box::new(Typed(out.clone()));
+        let mut s = Session::new(&model, 2, min, true, typer, Arc::new(AtomicBool::new(true)), false).unwrap();
+        let sample = (level * i16::MAX as f64) as i16;
+        for _ in 0..8 {
+            s.feed(&[sample; 160]).unwrap();
+        }
+        s.finish().unwrap();
+        let typed = out.lock().unwrap().clone();
+        typed
+    }
+
+    /// Whisper's "thank you" from room noise: its partials would type
+    /// "thank" before the phrase ends, so the filter must hold those too.
+    #[test]
+    fn a_phrase_that_stays_quiet_is_never_typed() {
+        let steps = || vec![p("thank you"), p("thank you"), p("thank you"), Step::Final("thank you".into())];
+        assert_eq!(run_at(steps(), 0.035, 0.055), "");
+        assert_eq!(run_at(steps(), 0.10, 0.055), "thank you ");
+        assert_eq!(run_at(steps(), 0.035, 0.0), "thank you ", "0 turns the filter off");
     }
 
     fn run(steps: Vec<Step>) -> String {
