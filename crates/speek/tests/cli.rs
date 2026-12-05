@@ -34,6 +34,22 @@ impl Drop for Env {
     }
 }
 
+/// Run a freshly copied binary. While a test copies one, the copy is open
+/// for writing, and a process another test thread forks then inherits that
+/// handle until it execs; running the copy meanwhile fails with ETXTBSY.
+/// The window is short, so wait it out.
+fn output_retrying(cmd: &mut Command) -> Output {
+    for _ in 0..100 {
+        match cmd.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            r => return r.unwrap(),
+        }
+    }
+    panic!("copied binary stayed busy for 2 s")
+}
+
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
@@ -105,11 +121,7 @@ fn autostart_on_status_off() {
     std::fs::copy(BIN, bin.join("speek")).unwrap();
     std::fs::write(bin.join("speekd"), "").unwrap();
     let run = |args: &[&str]| {
-        Command::new(bin.join("speek"))
-            .args(args)
-            .env("XDG_CONFIG_HOME", env.root.join("cfg"))
-            .output()
-            .unwrap()
+        output_retrying(Command::new(bin.join("speek")).args(args).env("XDG_CONFIG_HOME", env.root.join("cfg")))
     };
 
     assert!(text(&run(&["autostart", "status"]).stdout).contains("off"));
@@ -130,11 +142,9 @@ fn autostart_on_refuses_without_the_daemon_binary() {
     let bin = env.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::copy(BIN, bin.join("speek")).unwrap();
-    let out = Command::new(bin.join("speek"))
-        .args(["autostart", "on"])
-        .env("XDG_CONFIG_HOME", env.root.join("cfg"))
-        .output()
-        .unwrap();
+    let out = output_retrying(
+        Command::new(bin.join("speek")).args(["autostart", "on"]).env("XDG_CONFIG_HOME", env.root.join("cfg")),
+    );
     assert_eq!(out.status.code(), Some(1));
     assert!(text(&out.stderr).contains("speekd not found"), "{}", text(&out.stderr));
     assert!(!env.root.join("cfg/autostart/speek.desktop").exists());
