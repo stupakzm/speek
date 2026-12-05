@@ -138,6 +138,91 @@ pub enum Pick<'a> {
     None,
 }
 
+/// The file that remembers the model last switched to.
+pub fn last_model_path() -> PathBuf {
+    crate::log::state_dir().join("last-model")
+}
+
+/// A remembered name is longer than any real model name past this.
+const MAX_NAME: usize = 255;
+
+/// The model name remembered in `path`; `Ok(None)` if nothing is.
+///
+/// The name is only ever matched against discovered models, never used as a
+/// path, so whatever the file holds cannot make speek load anything outside
+/// `model_paths`. A file that is not a plain small file holding one plain
+/// name is refused rather than half-read.
+pub fn read_last_model(path: &Path) -> Result<Option<String>, String> {
+    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(err(&e)),
+    };
+    if !meta.is_file() || meta.len() > MAX_NAME as u64 + 1 {
+        return Err(err(&"not a small regular file"));
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| err(&e))?;
+    let name = text.trim_end_matches('\n');
+    if !valid_name(name) {
+        return Err(err(&"not a model name"));
+    }
+    Ok(Some(name.to_owned()))
+}
+
+/// What a model directory name may be: one path component, printable.
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_NAME
+        && name != "."
+        && name != ".."
+        && !name.chars().any(|c| c == '/' || c.is_control())
+}
+
+/// Remember `name` in `path`: written whole to a private temporary file and
+/// renamed over the old one, so a crash never leaves half a name.
+pub fn write_last_model(path: &Path, name: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    if !valid_name(name) {
+        return Err(format!("not a model name: {name:?}"));
+    }
+    let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    if let Some(dir) = path.parent() {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| err(dir, e))?;
+    }
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| err(&tmp, e))?;
+    f.write_all(format!("{name}\n").as_bytes()).and_then(|_| f.sync_all()).map_err(|e| err(&tmp, e))?;
+    std::fs::rename(&tmp, path).map_err(|e| err(path, e))
+}
+
+/// The order to try models in at startup: the one last switched to, the
+/// configured default, then every other model found, so a remembered or
+/// default model that is gone or broken still leaves speek working.
+pub fn load_order<'a>(models: &'a [Model], last: Option<&str>, default: &str) -> Vec<&'a Model> {
+    let mut order: Vec<&Model> = Vec::new();
+    for want in last.into_iter().chain([default]) {
+        if let Some(m) = models.iter().find(|m| m.name == want) {
+            if !order.contains(&m) {
+                order.push(m);
+            }
+        }
+    }
+    for m in models {
+        if !order.contains(&m) {
+            order.push(m);
+        }
+    }
+    order
+}
+
 pub fn pick<'a>(models: &'a [Model], default: &str) -> Pick<'a> {
     match models.iter().find(|m| m.name == default) {
         Some(m) => Pick::Default(m),
@@ -148,6 +233,48 @@ pub fn pick<'a>(models: &'a [Model], default: &str) -> Pick<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn m(name: &str) -> Model {
+        Model { name: name.into(), path: PathBuf::from("/models").join(name) }
+    }
+
+    fn names(order: Vec<&Model>) -> Vec<&str> {
+        order.into_iter().map(|m| m.name.as_str()).collect()
+    }
+
+    #[test]
+    fn load_order_prefers_last_then_default_then_the_rest() {
+        let ms = [m("a"), m("b"), m("c")];
+        assert_eq!(names(load_order(&ms, Some("c"), "b")), ["c", "b", "a"]);
+        assert_eq!(names(load_order(&ms, None, "b")), ["b", "a", "c"]);
+        // A remembered model that is gone is skipped; so is a default.
+        assert_eq!(names(load_order(&ms, Some("gone"), "nope")), ["a", "b", "c"]);
+        assert_eq!(names(load_order(&ms, Some("b"), "b")), ["b", "a", "c"]);
+        assert!(load_order(&[], Some("a"), "a").is_empty());
+    }
+
+    #[test]
+    fn last_model_roundtrip_and_refusals() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("speek-last-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let p = d.join("state").join("last-model");
+        assert_eq!(read_last_model(&p), Ok(None));
+        write_last_model(&p, "whisper-large-v3-turbo").unwrap();
+        assert_eq!(read_last_model(&p), Ok(Some("whisper-large-v3-turbo".into())));
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(p.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        // Names that are paths, or not names at all, are never written or read.
+        for bad in ["", "..", "../../etc", "/abs", "a\nb", &"x".repeat(300)] {
+            assert!(write_last_model(&p, bad).is_err(), "{bad:?}");
+            std::fs::write(&p, bad).unwrap();
+            assert!(read_last_model(&p).is_err(), "{bad:?}");
+        }
+        std::fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", &p).unwrap();
+        assert!(read_last_model(&p).is_err(), "a symlink is refused");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     fn mk(root: &Path, name: &str) -> PathBuf {
         let d = root.join(name);

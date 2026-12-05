@@ -5,7 +5,10 @@ use crate::session::Session;
 use speek_core::config::Config;
 use speek_core::ipc::Command;
 use speek_core::log;
-use speek_core::models::{discover, pick, search_paths, Model as FoundModel, Pick};
+use speek_core::models::{
+    discover, last_model_path, load_order, read_last_model, search_paths, write_last_model,
+    Model as FoundModel,
+};
 use speek_core::state::{Level, Problem, Status};
 use speek_core::typer::{KeySink, StubSink, UictlSink};
 use std::path::PathBuf;
@@ -95,30 +98,39 @@ impl Engine {
             }
         }
         let models = self.found_models();
-        let want = self.cfg.default_model.clone();
-        let target = match pick(&models, &want) {
-            Pick::Default(m) => m.clone(),
-            Pick::Fallback(m) => {
-                let msg = format!("default model '{want}' not found, using '{}'", m.name);
-                self.set_problem(Self::model_slot, Level::Warn, msg);
-                m.clone()
+        let last_path = last_model_path();
+        let last = read_last_model(&last_path).unwrap_or_else(|e| {
+            log::warn(&format!("ignoring the remembered model: {e}"));
+            None
+        });
+        let default = self.cfg.default_model.clone();
+        let wanted = last.clone().unwrap_or_else(|| default.clone());
+        let mut failed = Vec::new();
+        for m in load_order(&models, last.as_deref(), &default) {
+            match self.load_model(m) {
+                Ok(()) if m.name == wanted => return,
+                Ok(()) => {
+                    let why = if failed.is_empty() {
+                        format!("model '{wanted}' not found")
+                    } else {
+                        failed.join("; ")
+                    };
+                    let msg = format!("{why}, using '{}'", m.name);
+                    self.set_problem(Self::model_slot, Level::Warn, msg);
+                    return;
+                }
+                Err(e) => {
+                    log::warn(&format!("model {}: {e}", m.name));
+                    failed.push(format!("model '{}': {e}", m.name));
+                }
             }
-            Pick::None => {
-                self.set_problem(
-                    Self::model_slot,
-                    Level::Fail,
-                    "no models found in the configured model_paths".into(),
-                );
-                return;
-            }
-        };
-        // Keep a fallback warning through a successful load.
-        let keep = self.st().model_problem.clone();
-        if let Err(e) = self.load_model(&target) {
-            self.set_problem(Self::model_slot, Level::Fail, e);
-        } else {
-            self.st().model_problem = keep;
         }
+        let msg = if failed.is_empty() {
+            "no models found in the configured model_paths".to_owned()
+        } else {
+            failed.join("; ")
+        };
+        self.set_problem(Self::model_slot, Level::Fail, msg);
     }
 
     fn load_model(&mut self, m: &FoundModel) -> Result<(), String> {
@@ -226,7 +238,13 @@ impl Engine {
         self.stop()?;
         self.model = None; // free the old one before loading a big new one
         match self.load_model(&m) {
-            Ok(()) => Ok(format!("model: {}\n", m.name)),
+            Ok(()) => {
+                // Not remembering it costs only the next startup's choice.
+                if let Err(e) = write_last_model(&last_model_path(), &m.name) {
+                    log::warn(&format!("cannot remember the model: {e}"));
+                }
+                Ok(format!("model: {}\n", m.name))
+            }
             Err(e) => {
                 self.set_problem(Self::model_slot, Level::Fail, e.clone());
                 Err(e)

@@ -144,6 +144,37 @@ fn invalid_model_folder_is_red_and_daemon_survives() {
     wait_exit(&mut d);
 }
 
+/// The model last switched to is tried before the configured default, and
+/// a remembered name that is really a path is ignored, not followed.
+#[test]
+fn remembered_model_is_tried_first_and_a_path_in_it_is_ignored() {
+    let env = Env::new("lastmodel");
+    let models = env.root.join("models");
+    for m in ["broken-a", "broken-b"] {
+        std::fs::create_dir_all(models.join(m).join("am")).unwrap();
+        std::fs::create_dir_all(models.join(m).join("conf")).unwrap();
+    }
+    env.write_config(&config_with_models(&models, "broken-b"));
+    let state = env.root.join("state/speek");
+    std::fs::create_dir_all(&state).unwrap();
+
+    std::fs::write(state.join("last-model"), "broken-a\n").unwrap();
+    let mut d = env.spawn();
+    let status = env.wait_status(|s| s.contains("state: failed"));
+    let (a, b) = (status.find("'broken-a'"), status.find("'broken-b'"));
+    assert!(a.is_some() && a < b, "remembered model first, then the default: {status}");
+    env.ask(Command::Quit).unwrap();
+    wait_exit(&mut d);
+
+    std::fs::write(state.join("last-model"), "../broken-a\n").unwrap();
+    let mut d = env.spawn();
+    let status = env.wait_status(|s| s.contains("state: failed"));
+    let (a, b) = (status.find("'broken-a'"), status.find("'broken-b'"));
+    assert!(b.is_some() && b < a, "a path is not a name; the default comes first: {status}");
+    env.ask(Command::Quit).unwrap();
+    wait_exit(&mut d);
+}
+
 #[test]
 fn second_daemon_is_refused_and_first_keeps_working() {
     let env = Env::new("second");
@@ -223,6 +254,29 @@ fn real_model_loads_lists_and_rejects_unknown_switch() {
     assert!(ok && list.contains("* vosk-model-en-us-0.22"), "{list}");
     let (ok, msg) = env.ask(Command::SwitchModel("nope".into())).unwrap();
     assert!(!ok && msg.contains("not found"), "{msg}");
+    let (ok, msg) = env.ask(Command::SwitchModel("vosk-model-en-us-0.22".into())).unwrap();
+    assert!(ok, "{msg}");
+    let last = env.root.join("state/speek/last-model");
+    assert_eq!(std::fs::read_to_string(&last).unwrap(), "vosk-model-en-us-0.22\n");
+    env.ask(Command::Quit).unwrap();
+    wait_exit(&mut d);
+
+    // Next start: the remembered model is broken, so speek falls back to
+    // the default and says so, rather than coming up with no model.
+    let models = env.root.join("models");
+    std::fs::create_dir_all(models.join("broken/am")).unwrap();
+    std::fs::create_dir_all(models.join("broken/conf")).unwrap();
+    let home = std::env::var("HOME").unwrap();
+    env.write_config(&format!(
+        "default_model = \"vosk-model-en-us-0.22\"\nmodel_paths = [\"{}\", \"{home}/vosk-models\"]\n",
+        models.display()
+    ));
+    std::fs::write(&last, "broken\n").unwrap();
+    let mut d = env.spawn();
+    // A fallback is a warning, so the state is not "idle": wait for the model.
+    let status = env.wait_status(|s| s.contains("model: vosk") || s.contains("state: failed"));
+    assert!(status.contains("model: vosk-model-en-us-0.22"), "{status}");
+    assert!(status.contains("'broken'"), "the fallback is reported: {status}");
     env.ask(Command::Quit).unwrap();
     wait_exit(&mut d);
 }

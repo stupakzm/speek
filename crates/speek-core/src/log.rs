@@ -6,13 +6,18 @@ use std::sync::{Mutex, OnceLock};
 static FILE: OnceLock<Mutex<File>> = OnceLock::new();
 const MAX_BYTES: u64 = 1 << 20;
 
-pub fn log_path() -> PathBuf {
+/// Where speek keeps its log and what it remembers between runs.
+pub fn state_dir() -> PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("speek").join("speek.log")
+    base.join("speek")
+}
+
+pub fn log_path() -> PathBuf {
+    state_dir().join("speek.log")
 }
 
 /// Open the log file (rotating a >1 MiB one to `speek.log.1`).
